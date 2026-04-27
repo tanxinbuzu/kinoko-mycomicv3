@@ -1,0 +1,10 @@
+{
+  "name": "MyComic CN v3 Debug",
+  "icon": "icon.png",
+  "index": "index",
+  "appbar_elevation": 0,
+  "processor": "processor",
+  "extensions": [
+    { "icon": "search", "index": "search" }
+  ]
+}
