@@ -6,7 +6,6 @@ function decodeEntities(s) { return String(s || "").replace(/&quot;/g,'"').repla
 function parseImages(html) {
   var pages = [];
   var seen = {};
-  // Current MyComic selector from public userscript: .-mx-6 > img[x-ref]
   var re = /<img\b[^>]*(?:x-ref|data-src|src)[^>]*>/ig;
   var m;
   while ((m = re.exec(html)) !== null) {
@@ -20,7 +19,6 @@ function parseImages(html) {
     pages.push({ url: src, headers: IMAGE_HEADERS });
     seen[src] = true;
   }
-  // Fallback: any image URL that looks like a chapter page image.
   if (pages.length === 0) {
     var r2 = /https?:\\?\/\\?\/[^"'<>\s]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'<>\s]*)?/ig;
     var mm;
@@ -33,25 +31,36 @@ function parseImages(html) {
   }
   return pages;
 }
-async function fetchText(url) { var res = await fetch(url, { headers: HTML_HEADERS }); return await res.text(); }
-class MangaProcessor extends Processor {
-  get key() { return this.data && this.data.link ? this.data.link : ""; }
-  async load(state) {
-    this.data = state || this.data || {};
-    try {
-      var url = this.data.link || this.data.key;
-      var html = await fetchText(url);
-      var pages = parseImages(html);
-      for (var i = 0; i < pages.length; i++) this.setDataAt(pages[i], i);
-      this.save(true, this.data);
-      if (pages.length === 0) { try { showToast("图片解析为空：可能需要 Cloudflare 验证或选择器已变化"); } catch (_) {} }
-    } catch (e) {
-      try { console.log(String(e) + "\n" + e.stack); } catch (_) {}
-      try { showToast(String(e)); } catch (_) {}
-      this.save(false, this.data);
-    }
-  }
-  unload() {}
-  async checkNew() { return null; }
+function fetchText(url) { return fetch(url, { headers: HTML_HEADERS }).then(function (res) { return res.text(); }); }
+
+function MangaProcessor() {
+  Processor.call(this);
 }
+
+MangaProcessor.prototype = Object.create(Processor.prototype);
+MangaProcessor.prototype.constructor = MangaProcessor;
+
+MangaProcessor.prototype.getKey = function () {
+  return this.data && this.data.link ? this.data.link : "";
+};
+
+MangaProcessor.prototype.load = function (state) {
+  var self = this;
+  this.data = state || this.data || {};
+  var url = this.data.link || this.data.key;
+  fetchText(url).then(function (html) {
+    var pages = parseImages(html);
+    var i;
+    for (i = 0; i < pages.length; i++) self.setDataAt(pages[i], i);
+    self.save(true, self.data);
+    if (pages.length === 0) { try { showToast("图片解析为空：可能需要 Cloudflare 验证或选择器已变化"); } catch (_) {} }
+  }).catch(function (e) {
+    try { console.log(String(e) + "\n" + e.stack); } catch (_) {}
+    try { showToast(String(e)); } catch (_) {}
+    self.save(false, self.data);
+  });
+};
+MangaProcessor.prototype.unload = function () {};
+MangaProcessor.prototype.checkNew = function () { return null; };
+
 module.exports = MangaProcessor;

@@ -9,7 +9,6 @@ function fallbackChapters(url) { return [{ title: "[诊断] 已进入详情页�
 function parseChapters(html) {
   var out = [];
   var seen = {};
-  // Preferred source used by current MyComic pages: x-data contains chapters array.
   var blockRe = /x-data=["']([\s\S]*?chapters[\s\S]*?)["']\s*>/ig;
   var bm;
   while ((bm = blockRe.exec(html)) !== null) {
@@ -23,45 +22,72 @@ function parseChapters(html) {
       if (!seen[link]) { out.push({ title: title, subtitle: link, link: link, key: link }); seen[link] = true; }
     }
   }
-  // Fallback: direct chapter anchors.
   var aRe = /<a\b[^>]*href=["']([^"']*\/cn\/chapters\/(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/ig;
   var m;
   while ((m = aRe.exec(html)) !== null) {
-    var link = absUrl(m[1]);
-    if (seen[link]) continue;
-    var title = cleanText(m[3]) || ("章节 " + m[2]);
-    out.push({ title: title, subtitle: link, link: link, key: link });
-    seen[link] = true;
+    var link2 = absUrl(m[1]);
+    if (seen[link2]) continue;
+    var title2 = cleanText(m[3]) || ("章节 " + m[2]);
+    out.push({ title: title2, subtitle: link2, link: link2, key: link2 });
+    seen[link2] = true;
   }
   return out.reverse();
 }
-async function fetchText(url) { var res = await fetch(url, { headers: HTML_HEADERS }); return await res.text(); }
+function fetchText(url) { return fetch(url, { headers: HTML_HEADERS }).then(function (res) { return res.text(); }); }
 function toast(e) { try { showToast(String(e && e.stack ? e + "\n" + e.stack : e)); } catch (_) {} try { console.log(e); } catch (_) {} }
-class BookController extends Controller {
-  get bookInfo() { return { key: this.url, title: this.data.title, subtitle: this.data.subtitle, picture: this.data.picture, page: "book", data: { link: this.url, title: this.data.title, subtitle: this.data.subtitle, picture: this.data.picture } }; }
-  load(data) {
-    data = data || {};
-    this.url = data.link || data.key || "https://mycomic.com/cn/comics/1";
-    this.data = { title: data.title || "MyComic", subtitle: data.subtitle || this.url, picture: data.picture || "", loading: false, list: fallbackChapters(this.url) };
-    try { this.addHistory(this.bookInfo); } catch (e) {}
-    this.reload();
-  }
-  async reload() {
-    this.setState(() => { this.data.loading = true; });
-    try {
-      var html = await fetchText(this.url);
-      var title = getTitle(html, this.data.title);
-      var list = parseChapters(html);
-      if (!list || list.length === 0) list = fallbackChapters(this.url);
-      this.setState(() => { this.data.title = title; this.data.list = list; this.data.loading = false; });
-      if (list.length === 1 && list[0].title.indexOf("[诊断]") === 0) { try { showToast("详情页未解析到章节"); } catch (_) {} }
-    } catch (e) {
-      toast(e);
-      this.setState(() => { this.data.list = fallbackChapters(this.url); this.data.loading = false; });
-    }
-  }
-  onRefresh() { this.reload(); }
-  async onPressed(idx) { await this.openBook({ key: this.url, list: this.data.list, index: idx }); }
-  onFavoritePressed() { try { this.addFavorite(this.bookInfo, this.data.list && this.data.list.length ? { title: this.data.list[this.data.list.length-1].title, key: this.data.list[this.data.list.length-1].link } : null); } catch (e) { toast(e); } }
+
+function BookController() {
+  Controller.call(this);
 }
+
+BookController.prototype = Object.create(Controller.prototype);
+BookController.prototype.constructor = BookController;
+
+BookController.prototype.getBookInfo = function () {
+  return {
+    key: this.url,
+    title: this.data.title,
+    subtitle: this.data.subtitle,
+    picture: this.data.picture,
+    page: "book",
+    data: { link: this.url, title: this.data.title, subtitle: this.data.subtitle, picture: this.data.picture }
+  };
+};
+
+BookController.prototype.load = function (data) {
+  data = data || {};
+  this.url = data.link || data.key || "https://mycomic.com/cn/comics/1";
+  this.data = { title: data.title || "MyComic", subtitle: data.subtitle || this.url, picture: data.picture || "", loading: false, list: fallbackChapters(this.url) };
+  try { this.addHistory(this.getBookInfo()); } catch (e) {}
+  this.reload();
+};
+
+BookController.prototype.reload = function () {
+  var self = this;
+  this.setState(function () { self.data.loading = true; });
+  fetchText(this.url).then(function (html) {
+    var title = getTitle(html, self.data.title);
+    var list = parseChapters(html);
+    if (!list || list.length === 0) list = fallbackChapters(self.url);
+    self.setState(function () { self.data.title = title; self.data.list = list; self.data.loading = false; });
+    if (list.length === 1 && list[0].title.indexOf("[诊断]") === 0) { try { showToast("详情页未解析到章节"); } catch (_) {} }
+  }).catch(function (e) {
+    toast(e);
+    self.setState(function () { self.data.list = fallbackChapters(self.url); self.data.loading = false; });
+  });
+};
+
+BookController.prototype.onRefresh = function () { this.reload(); };
+BookController.prototype.onPressed = function (idx) {
+  try { this.openBook({ key: this.url, list: this.data.list, index: idx }); } catch (e) { toast(e); }
+};
+BookController.prototype.onFavoritePressed = function () {
+  try {
+    this.addFavorite(this.getBookInfo(), this.data.list && this.data.list.length ? {
+      title: this.data.list[this.data.list.length - 1].title,
+      key: this.data.list[this.data.list.length - 1].link
+    } : null);
+  } catch (e) { toast(e); }
+};
+
 module.exports = BookController;

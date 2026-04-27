@@ -47,7 +47,7 @@ function fallbackItems(prefix) {
     { title: "一弦定音！", subtitle: prefix || "内置测试条目：点开测试详情页", link: "https://mycomic.com/cn/comics/6591", picture: "", pictureHeaders: IMAGE_HEADERS }
   ];
 }
-function parseList(html, baseUrl) {
+function parseList(html) {
   var list = [];
   var seen = {};
   var re = /<a\b[^>]*href=["']([^"']*\/cn\/comics\/(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/ig;
@@ -67,7 +67,8 @@ function parseList(html, baseUrl) {
       near = near.replace(/<a\b[\s\S]*?<\/a>/i, " ");
       var nt = cleanText(near);
       var parts = nt.split(/\s+/);
-      for (var i = 0; i < parts.length; i++) {
+      var i;
+      for (i = 0; i < parts.length; i++) {
         if (!isBadTitle(parts[i]) && !/^\d{1,2}月\d{1,2}日$/.test(parts[i]) && !/^\d+$/.test(parts[i])) {
           title = parts[i];
           break;
@@ -84,71 +85,106 @@ function parseList(html, baseUrl) {
   }
   return list;
 }
-async function fetchText(url) {
-  var res = await fetch(url, { headers: HTML_HEADERS });
-  return await res.text();
+function fetchText(url) {
+  return fetch(url, { headers: HTML_HEADERS }).then(function (res) {
+    return res.text();
+  });
 }
 function toast(e) {
   var msg = String(e && e.stack ? e + "\n" + e.stack : e);
   try { showToast(msg); } catch (_) {}
   try { console.log(msg); } catch (_) {}
 }
-class MainController extends Controller {
-  load(data) {
-    this.id = data && data.id ? data.id : "debug";
-    this.url = data && data.url ? data.url : "static";
-    this.page = 0;
-    this.data = { list: fallbackItems("正在初始化"), loading: false, hasMore: false };
-    if (this.id === "debug" || this.url === "static") return;
-    this.reload();
-  }
-  makeURL(page) {
-    var n = page + 1;
-    if (this.url.indexOf("{0}") >= 0) return this.url.replace("{0}", n);
-    if (page === 0) return this.url;
-    return this.url + (this.url.indexOf("?") >= 0 ? "&" : "?") + "page=" + n;
-  }
-  async reload() {
-    this.setState(() => { this.data.loading = true; });
-    try {
-      var url = this.makeURL(0);
-      var html = await fetchText(url);
-      var items = parseList(html, url);
-      if (!items || items.length === 0) {
-        items = fallbackItems("抓取成功但列表解析为空：" + url);
-        try { showToast("MyComic 列表解析为空，已显示诊断条目"); } catch (_) {}
-      }
-      this.page = 0;
-      this.setState(() => { this.data.list = items; this.data.loading = false; this.data.hasMore = items.length > 20; });
-    } catch (e) {
-      toast(e);
-      this.setState(() => { this.data.list = fallbackItems("抓取失败：可能是 TLS/Cloudflare/网络问题"); this.data.loading = false; this.data.hasMore = false; });
-    }
-  }
-  onRefresh() { this.reload(); }
-  async onLoadMore() {
-    if (this.id === "debug" || this.url === "static") return;
-    this.setState(() => { this.data.loading = true; });
-    try {
-      var p = this.page + 1;
-      var html = await fetchText(this.makeURL(p));
-      var items = parseList(html, this.makeURL(p));
-      this.page = p;
-      this.setState(() => {
-        for (var i = 0; i < items.length; i++) this.data.list.push(items[i]);
-        this.data.loading = false;
-        this.data.hasMore = items.length > 0;
-      });
-    } catch (e) {
-      toast(e);
-      this.setState(() => { this.data.loading = false; this.data.hasMore = false; });
-    }
-  }
-  async onPressed(index) {
-    var item = this.data.list[index];
-    try { await this.navigateTo("book", { data: item }); return; } catch (e) {}
-    try { this.navigator.push("book", item); return; } catch (e2) {}
-    try { showToast("无法打开详情页：navigateTo/book 不可用"); } catch (e3) {}
-  }
+
+function MainController() {
+  Controller.call(this);
 }
+
+MainController.prototype = Object.create(Controller.prototype);
+MainController.prototype.constructor = MainController;
+
+MainController.prototype.load = function (data) {
+  this.id = data && data.id ? data.id : "debug";
+  this.url = data && data.url ? data.url : "static";
+  this.page = 0;
+  this.data = { list: fallbackItems("正在初始化"), loading: false, hasMore: false };
+  if (this.id === "debug" || this.url === "static") return;
+  this.reload();
+};
+
+MainController.prototype.makeURL = function (page) {
+  var n = page + 1;
+  if (this.url.indexOf("{0}") >= 0) return this.url.replace("{0}", n);
+  if (page === 0) return this.url;
+  return this.url + (this.url.indexOf("?") >= 0 ? "&" : "?") + "page=" + n;
+};
+
+MainController.prototype.reload = function () {
+  var self = this;
+  this.setState(function () { self.data.loading = true; });
+  var url = this.makeURL(0);
+  fetchText(url).then(function (html) {
+    var items = parseList(html);
+    if (!items || items.length === 0) {
+      items = fallbackItems("抓取成功但列表解析为空：" + url);
+      try { showToast("MyComic 列表解析为空，已显示诊断条目"); } catch (_) {}
+    }
+    self.page = 0;
+    self.setState(function () {
+      self.data.list = items;
+      self.data.loading = false;
+      self.data.hasMore = items.length > 20;
+    });
+  }).catch(function (e) {
+    toast(e);
+    self.setState(function () {
+      self.data.list = fallbackItems("抓取失败：可能是 TLS/Cloudflare/网络问题");
+      self.data.loading = false;
+      self.data.hasMore = false;
+    });
+  });
+};
+
+MainController.prototype.onRefresh = function () { this.reload(); };
+
+MainController.prototype.onLoadMore = function () {
+  var self = this;
+  if (this.id === "debug" || this.url === "static") return;
+  this.setState(function () { self.data.loading = true; });
+  var p = this.page + 1;
+  var pageUrl = this.makeURL(p);
+  fetchText(pageUrl).then(function (html) {
+    var items = parseList(html);
+    var i;
+    self.page = p;
+    self.setState(function () {
+      for (i = 0; i < items.length; i++) self.data.list.push(items[i]);
+      self.data.loading = false;
+      self.data.hasMore = items.length > 0;
+    });
+  }).catch(function (e) {
+    toast(e);
+    self.setState(function () {
+      self.data.loading = false;
+      self.data.hasMore = false;
+    });
+  });
+};
+
+MainController.prototype.onPressed = function (index) {
+  var self = this;
+  var item = self.data.list[index];
+  try {
+    var p = self.navigateTo("book", { data: item });
+    if (p && typeof p.then === "function") {
+      p.catch(function () {
+        try { self.navigator.push("book", item); } catch (_) { try { showToast("无法打开详情页：navigateTo/book 不可用"); } catch (e3) {} }
+      });
+    }
+    return;
+  } catch (e) {}
+  try { self.navigator.push("book", item); return; } catch (e2) {}
+  try { showToast("无法打开详情页：navigateTo/book 不可用"); } catch (e4) {}
+};
+
 module.exports = MainController;
